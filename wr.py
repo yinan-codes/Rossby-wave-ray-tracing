@@ -65,7 +65,7 @@ def core_diffun(freq, kx, ky, amp, fmu, fmv, fmux, fmuy, fmvx,
     damp3 = -2.0 * np.sin(lat) * fmv
     damp = damp1 + damp2 + damp3
     # 形成导数数组 (注意经度、纬度、波数等以地球半径归一化)
-    dlon = ug
+    dlon = ug.copy()
     dlat = vg * np.cos(lat)
     dkx = dzwn
     dky = dmwn
@@ -77,7 +77,7 @@ def core_diffun(freq, kx, ky, amp, fmu, fmv, fmux, fmuy, fmvx,
     dky /= rearth
     damp_dt /= rearth
     # 额外将 ug, vg 作为状态变量导数存储 (按原Fortran实现，也除以Rearth)
-    dug = ug  # / rearth
+    dug = ug.copy()  # / rearth
     dvg = vg  # / rearth
     return dlon, dlat, dkx, dky, damp_dt, dug, dvg
 
@@ -88,11 +88,11 @@ sign2 = 'f4[:,:,:,:](f4[:,:,:,:],f4[:,:,:,:],f4[:,:,:,:],f4[:,:,:,:],f4[:,:,:,:]
 
 @nb.jit([sign1], **nb_para_dic)
 def core_rk4_step(y, k1, k2, k3, k4, dt):
-    temp = y
+    # temp = y
     ks = (dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
-    temp[0:5] = y[0:5] + ks[0:5]
-    temp[5::] = ks[5::] / dt
-    return temp
+    # temp[0:5] = y[0:5] + ks[0:5]
+    # temp[5::] = ks[5::] / dt
+    return y+ks
 
 @nb.jit('f8[:,:,:](f8[:,:,:],f8[:,:,:],f8[:,:,:],f8[:,:,:])', **nb_para_dic)
 def cal_dis(lon_curr,lat_curr,lon_prev,lat_prev):
@@ -541,18 +541,18 @@ class WR:
         # -------- 群速度（与 Fortran 同公式；mode='extent' 为你的批量版实现）--------
         ug, vg = cal_ugvg(fmu, fmv, fmqx, fmqy, kx, ky_safe, mode='extent')
     
-        # -------- 右端项（不改变你已有的 core_diffun 逻辑）--------
-        dlon, dlat, dkx, dky, damp_dt, dug, dvg = core_diffun(
+        # -------- 右端项（不改变已有的 core_diffun 逻辑）--------
+        dlon, dlat, dkx, dky, damp_dt, _, _ = core_diffun(
             self.freq, kx, ky_safe, amp,
             fmu, fmv, fmux, fmuy, fmvx, fmvy,
             ug, vg, fmqxx, fmqxy, fmqyx, fmqyy, lat
         )
     
         # 对失效条目：显式置 NaN，表示“这一条已停止/冻结”
-        for arr in (dlon, dlat, dkx, dky, damp_dt, dug, dvg):
+        for arr in (dlon, dlat, dkx, dky, damp_dt):
             arr[err_mask] = np.nan
     
-        derivs = np.array([dlon, dlat, dkx, dky, damp_dt, dug, dvg], dtype=self.all_dtype)
+        derivs = np.array([dlon, dlat, dkx, dky, damp_dt], dtype=self.all_dtype)
         return derivs, err_mask
 
 
@@ -706,8 +706,8 @@ class WR:
             self.rzwn[0, :, :, :],
             self.rmwn[0, :, :, :],
             self.ramp[0, :, :, :],
-            self.rug[0, :, :, :],
-            self.rvg[0, :, :, :]
+            # self.rug[0, :, :, :],
+            # self.rvg[0, :, :, :]
         ], dtype=self.all_dtype)
 
         for it in range(self.nt - 1):
@@ -759,9 +759,9 @@ class WR:
                 self.rlat[it + 1, :, :, :],
                 self.rzwn[it + 1, :, :, :],
                 self.rmwn[it + 1, :, :, :],
-                self.ramp[it + 1, :, :, :],
-                self.rug[it + 1, :, :, :],
-                self.rvg[it + 1, :, :, :]
+                self.ramp[it + 1, :, :, :]
+                # self.rug[it + 1, :, :, :],
+                # self.rvg[it + 1, :, :, :]
             ], dtype=self.all_dtype)
 
     def core_ray_run_rk45(self):
