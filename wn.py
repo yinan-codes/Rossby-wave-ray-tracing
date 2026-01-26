@@ -226,8 +226,9 @@ def cal_ugvg_numpy(fu, fv, fqx, fqy, zwn, mwn, min_val=1e-10): # 1e-10
     if zwn == 0:
         pass
     else:
-        nans = np.einsum('ij,j->ij', mwn * 0, fu * fqx * fqy * 0) + 1
-        nans[np.isnan(nans)] = 0
+        # 构造 validity mask：True = 有效
+        valid = np.isfinite(mwn) & np.isfinite(fu)[None, :] \
+                & np.isfinite(fqx)[None, :] & np.isfinite(fqy)[None, :]
         # 定义参数
         # kap = mwn / zwn
         # # kap[np.isnan(mwn)]=0 # 维持原始计算中mwn为nan时返回0的设定 kap=0时denom=zwn^2并不会是小值,但为0的设定与外层逻辑是矛盾的
@@ -253,8 +254,9 @@ def cal_ugvg_numpy(fu, fv, fqx, fqy, zwn, mwn, min_val=1e-10): # 1e-10
 
         ug = fu + (kap1 * fqy - kap2 * fqx) / KK2**2
         vg = fv + (kap1 * fqx + kap2 * fqy) / KK2**2
-        ug = ug * nans
-        vg = vg * nans
+        # 无效点 → NaN
+        ug[~valid] = np.nan
+        vg[~valid] = np.nan
 
     return ug, vg
 
