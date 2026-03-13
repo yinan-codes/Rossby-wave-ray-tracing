@@ -265,7 +265,7 @@ sign1 = 'Tuple((f8[:,:,:],f8[:,:,:],f8[:,:,:]))(f8[:,:,:],f8[:,:,:],f8[:,:,:],f8
 sign2 = 'Tuple((f4[:,:,:],f4[:,:,:],f4[:,:,:]))(f4[:,:,:],f4[:,:,:],f4[:,:,:],f4[:,:,:],f4[:,:,:],f4[:,:,:])'
 
 
-@nb.jit([sign1], **nb_para_dic)  # ,sign2
+# @nb.jit([sign1], **nb_para_dic)  # ,sign2
 def core_cal_ugvg_extent(fu, fv, fqx, fqy, zwn, mwn):
     # 定义参数
     kap = mwn / zwn
@@ -295,29 +295,9 @@ def core_cal_ugvg_extent(fu, fv, fqx, fqy, zwn, mwn):
 
     return ug, vg, denom
 
-'''
-def cal_ugvg_extent(fu, fv, fqx, fqy, zwn_, mwn, min_val=1e-10):
-    """
-    fu,fv,fqx,fqy,zwn,mwn: (3, sources, waves)
-    返回 ug,vg:            (3, sources, waves)
-    """
-    zwn = zwn_.copy()
-    ug_raw, vg_raw, denom = core_cal_ugvg_extent(fu, fv, fqx, fqy, zwn, mwn)
-    # 不做 1e-10 阈值截断（Fortran 没有）
-
-    # 有效性掩膜：严格与 mwn 同形状
-    valid = (np.isfinite(mwn) &
-             np.isfinite(fu) & np.isfinite(fv) &
-             np.isfinite(fqx) & np.isfinite(fqy))
-
-    # 无效处置 0（与“原函数”/Fortran 无后处理的语义一致）
-    ug = np.where(valid, ug_raw, 0.0)
-    vg = np.where(valid, vg_raw, 0.0)
-    return ug, vg
-'''
 
 
-def cal_ugvg_extent(fu, fv, fqx, fqy, zwn_, mwn, min_val=1e-10): # 1e-10
+def cal_ugvg_extent(fu, fv, fqx, fqy, zwn_, mwn): # 1e-10
     """
     add at 20250408 1:41
     计算群速 (ug, vg)。对应 Fortran cal_ugvg 子程序。
@@ -330,19 +310,24 @@ def cal_ugvg_extent(fu, fv, fqx, fqy, zwn_, mwn, min_val=1e-10): # 1e-10
     注：此函数负责单点计算，没有周围邻点的信息，不能进行空间平滑
     fu,fv,fqx,fqy,zwn,mwn: (3,sources,waves)
     """
+    valid = (np.isfinite(mwn) & np.isfinite(fu) & np.isfinite(fv) &
+         np.isfinite(fqx) & np.isfinite(fqy) & np.isfinite(zwn_))
     ug = np.ones(mwn.shape) - 1
     vg = np.ones(mwn.shape) - 1
+    # Lx = np.ones(mwn.shape) - 1
+    # Ly = np.ones(mwn.shape) - 1
     zwn = zwn_.copy()
     # zwn[np.where(zwn_==0)]=np.nan
 
     # nans = mwn*fu*fqx*fqy*0+1
     # nans[np.isnan(nans)] = 0
-    ug, vg, denom = core_cal_ugvg_extent(fu, fv, fqx, fqy, zwn, mwn)
+    ug, vg, _ = core_cal_ugvg_extent(fu, fv, fqx, fqy, zwn, mwn)
+    ug[~valid] = np.nan; vg[~valid] = np.nan
+    # Lx[~valid] = np.nan; Ly[~valid] = np.nan
     # 不要除0（denom的作用），先返回nan给主程序处理，考虑使用周围均值填充
     # denom[np.abs(denom)<min_val] = np.nan
 
     return ug, vg  # *nans#+0*denom
-
 
 def cal_ugvg(fu, fv, fqx, fqy, zwn, mwn, mode='original'):
     if mode == 'original':

@@ -88,11 +88,11 @@ sign2 = 'f4[:,:,:,:](f4[:,:,:,:],f4[:,:,:,:],f4[:,:,:,:],f4[:,:,:,:],f4[:,:,:,:]
 
 @nb.jit([sign1], **nb_para_dic)
 def core_rk4_step(y, k1, k2, k3, k4, dt):
-    # temp = y
+    temp = y
     ks = (dt / 6.0) * (k1 + 2 * k2 + 2 * k3 + k4)
-    # temp[0:5] = y[0:5] + ks[0:5]
-    # temp[5::] = ks[5::] / dt
-    return y+ks
+    temp[0:5] = y[0:5] + ks[0:5]
+    temp[5::] = ks[5::] / dt
+    return temp
 
 @nb.jit('f8[:,:,:](f8[:,:,:],f8[:,:,:],f8[:,:,:],f8[:,:,:])', **nb_para_dic)
 def cal_dis(lon_curr,lat_curr,lon_prev,lat_prev):
@@ -261,10 +261,10 @@ class WR:
         """输出波射线追踪的初始信息"""
         print(
             "==============================================================================")
-        print(" WNWR Package: Barotropic Horizontal Rossby Wave Ray Tracing Information ")
+        print(" WNWR Package: Barotropic Rossby Wave Ray Tracing Information ")
         print(
-            f" Shape of the Basic Flow (nlon x nlat): {self.bs.nlon} x {self.bs.nlat}")
-        print(f" Initial Zonal Wave Numbers (nzwn): {self.nzwn}")
+            f" Basic State Grid (nlon x nlat): {self.bs.nlon} x {self.bs.nlat}")
+        print(f" Initial Zonal Wavenumbers (nzwn): {self.nzwn}")
         print(" " * 15 + " ".join(f"{z:.1f}" for z in self.zwn))
         print(f" Source Locations (total {self.nsource} points):")
         # 打印每个源点经纬度（度）
@@ -506,7 +506,7 @@ class WR:
     
         # -------- 逐射线失效判据（而非 .all()） --------
         lat_fail = (np.abs(lat) >= 0.5 * pi)   # 越界（±90°）
-        ky_fail  = (np.abs(ky)  >= 100.0)      # |m|过大视作不可传播
+        ky_fail  = (np.abs(ky)  >= 100.0)      # |l|过大视作不可传播
         err_mask = (lat_fail | ky_fail)        # True 表示这条射线此刻应停
     
         # 为避免失效条目参与后续计算：把 ky 设成 NaN（位置/背景插值仍允许）
@@ -540,14 +540,19 @@ class WR:
     
         # -------- 群速度（与 Fortran 同公式；mode='extent' 为你的批量版实现）--------
         ug, vg = cal_ugvg(fmu, fmv, fmqx, fmqy, kx, ky_safe, mode='extent')
-    
-        # -------- 右端项（不改变已有的 core_diffun 逻辑）--------
-        dlon, dlat, dkx, dky, damp_dt, _, _ = core_diffun(
+        self._ug_last = ug
+        self._vg_last = vg
+        self._fu_last = fmu     # NEW 20260313
+        self._fv_last = fmv     # NEW
+        # -------- 右端项（不改变你已有的 core_diffun 逻辑）--------
+        dlon, dlat, dkx, dky, damp_dt, dug, dvg = core_diffun(
             self.freq, kx, ky_safe, amp,
             fmu, fmv, fmux, fmuy, fmvx, fmvy,
-            ug, vg, fmqxx, fmqxy, fmqyx, fmqyy, lat
+            ug, vg, 
+            fmqxx, fmqxy, fmqyx, fmqyy, lat
         )
-    
+        # ug, vg 是 m/s；kx, ky 是你程序的局地波数变量（与 cal_ugvg 配套）
+
         # 对失效条目：显式置 NaN，表示“这一条已停止/冻结”
         for arr in (dlon, dlat, dkx, dky, damp_dt):
             arr[err_mask] = np.nan
@@ -591,19 +596,33 @@ class WR:
         """
         dt = self.tstep  # 标量（以秒计），dtype 与 self.all_dtype 一致
         k1, mask1 = self.diffun(y, mode='numpy')
-    
+        ug1 = getattr(self, "_ug_last", None)
+        vg1 = getattr(self, "_vg_last", None)
         # 预先复制一份，默认保持“原状”（失效条目会继续保持 NaN/原值）
         y_next = y.copy()
+        
+        # 准备输出的 RK4 平均 ug/vg（默认 NaN）
+        ug_bar = np.full(y[0].shape, np.nan, dtype=self.all_dtype)
+        vg_bar = np.full(y[0].shape, np.nan, dtype=self.all_dtype)
     
         # 只有“仍有效”的条目才推进
         valid1 = ~mask1
         if np.any(valid1):
             # k2
             k2, mask2 = self.diffun(y + 0.5 * dt * k1, mode='numpy')
+            ug2 = getattr(self, "_ug_last", None)
+            vg2 = getattr(self, "_vg_last", None)
+            
             # k3
             k3, mask3 = self.diffun(y + 0.5 * dt * k2, mode='numpy')
+            ug3 = getattr(self, "_ug_last", None)
+            vg3 = getattr(self, "_vg_last", None)
+            
+            
             # k4
             k4, mask4 = self.diffun(y + dt * k3, mode='numpy')
+            ug4 = getattr(self, "_ug_last", None)
+            vg4 = getattr(self, "_vg_last", None)
     
             # “四阶段都有效”的条目，才允许本步写回
             valid_all = valid1 & (~mask2) & (~mask3) & (~mask4)
@@ -617,9 +636,17 @@ class WR:
             # y 的第 0 轴是变量维（7 个变量），其余轴与 valid_all 对齐
             y_next[(slice(None),) + idx] = y_prop[(slice(None),) + idx]
     
+            # ---------- NEW: 诊断量 ug/vg 的 RK4 加权平均（Fortran 语义） ----------
+            # 只在 valid_all 写入，其他保持 NaN
+            # 注意：ug1..ug4 应该都是 shape (3,nsource,nzwn)
+            if (ug1 is not None) and (ug2 is not None) and (ug3 is not None) and (ug4 is not None):
+                ug_tmp = (ug1 + 2.0 * ug2 + 2.0 * ug3 + ug4) / 6.0
+                vg_tmp = (vg1 + 2.0 * vg2 + 2.0 * vg3 + vg4) / 6.0
+                ug_bar[idx] = ug_tmp[idx]
+                vg_bar[idx] = vg_tmp[idx]
         # err_mask 返回这一时刻的“需要冻结/终止”的条目（用于上层统计/可视化）
         err_mask = mask1
-        return y_next, err_mask
+        return y_next, err_mask, ug_bar, vg_bar
 
 
     def rk4_step(self, y, mode='original'):
@@ -712,7 +739,7 @@ class WR:
 
         for it in range(self.nt - 1):
             progress_bar(it, self.nt, bar_length=50)
-            result, err = self.rk4_step(y, mode='numpy')
+            result, err, ug_rk4, vg_rk4 = self.rk4_step(y, mode='numpy')
             # if err == 1:
             #     break
             lon_new, lat_new = result[0], result[1]
@@ -734,16 +761,19 @@ class WR:
             amp_new[nan_indices] = np.nan
             if (np.isnan(lon_new)).all() or (np.abs(lat_new) > 0.5 * pi).all():
                 break
-            res = self.bs.cal_bs_mercator_point(
-                lon_new.reshape(-1), lat_new.reshape(-1), mode='numpy')
+            # res = self.bs.cal_bs_mercator_point(
+            #     lon_new.reshape(-1), lat_new.reshape(-1), mode='numpy')
 
-            (fmu, fmv, fmux, fmuy, fmvx, fmvy,
-                fmqx, fmqy, *_) = res
-            ug_new, vg_new = cal_ugvg(fmu.reshape(result[0].shape),
-                                      fmv.reshape(result[0].shape),
-                                      fmqx.reshape(result[0].shape),
-                                      fmqy.reshape(result[0].shape),
-                                      kx_new, ky_new, mode='extent')
+            # (fmu, fmv, fmux, fmuy, fmvx, fmvy,
+            #     fmqx, fmqy, *_) = res
+            # ug_new, vg_new = cal_ugvg(fmu.reshape(result[0].shape),
+            #                           fmv.reshape(result[0].shape),
+            #                           fmqx.reshape(result[0].shape),
+            #                           fmqy.reshape(result[0].shape),
+            #                           kx_new, ky_new, mode='extent')
+            dead = (~np.isfinite(lon_new)) | (~np.isfinite(lat_new)) | (~np.isfinite(kx_new)) | (~np.isfinite(ky_new))
+            ug_rk4 = np.where(dead, np.nan, ug_rk4)
+            vg_rk4 = np.where(dead, np.nan, vg_rk4)
             # print(ug_new,vg_new)
             self.rlon[it + 1, :, :, :] = lon_new
             # print(y[0][0,0,0]/pi*180)
@@ -752,14 +782,14 @@ class WR:
             self.rzwn[it + 1, :, :, :] = kx_new
             self.rmwn[it + 1, :, :, :] = ky_new
             self.ramp[it + 1, :, :, :] = amp_new
-            self.rug[it + 1, :, :, :] = ug_new
-            self.rvg[it + 1, :, :, :] = vg_new
+            self.rug[it + 1, :, :, :] = ug_rk4
+            self.rvg[it + 1, :, :, :] = vg_rk4
             y = np.array([
                 self.rlon[it + 1, :, :, :],
                 self.rlat[it + 1, :, :, :],
                 self.rzwn[it + 1, :, :, :],
                 self.rmwn[it + 1, :, :, :],
-                self.ramp[it + 1, :, :, :]
+                self.ramp[it + 1, :, :, :],
                 # self.rug[it + 1, :, :, :],
                 # self.rvg[it + 1, :, :, :]
             ], dtype=self.all_dtype)
