@@ -251,6 +251,7 @@ class BS:
         elif not (lat_data is None):
             if lat_data[0] > lat_data[-1]:
                 lat_data = lat_data[::-1]
+                self.lat[:] = (lat_data * pi / 180).astype(self.all_dtype_) # 20260317
                 self.u = np.transpose(temp_u[::-1, :], (1, 0))
                 # python 的netCDF4读取出来顺序是与fortran相反的,这里添加了转置
                 self.v = np.transpose(temp_v[::-1, :], (1, 0))
