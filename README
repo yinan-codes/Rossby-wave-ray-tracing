@@ -1,1 +1,16 @@
-Please refer to the document “Python Li-Yang Wave Ray Flux Program Description–v3.docx” in the repository for the complete tutorials and detailed instructions.
+Rossby Wave Phase Tracing
+This branch extends the conventional Rossby wave ray tracing framework by 
+incorporating the phase tracing method developed by Zhao et al. (2026), 
+enabling the diagnosis of phase evolution along stationary Rossby wave rays.
+
+The modified wr.py module integrates the wave phase simultaneously with the 
+ray trajectory and wavenumber evolution. 
+The accumulated wave phase is stored in the variable rpha (in radians) and included in the NetCDF output.
+
+Usage
+Simply replace the original wr.py in the main branch with the wr.py provided in this branch. 
+No modifications to the other modules or the main program are required when using the NumPy-based RK4 solver.
+
+Citation
+Zhao, S†., Y. N. Yang†., and J. P. Li*, 2026: Rossby wave phase tracing and its application to the Pacific-Japan 
+teleconnection pattern. J. Climate., 39, 5785–5801, https://doi.org/10.1175/JCLI-D-26-0156.1
