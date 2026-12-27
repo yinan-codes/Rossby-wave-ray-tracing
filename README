@@ -1,1 +1,29 @@
-Please refer to the document “Python Li-Yang Wave Ray Flux Program Description–v3.docx” in the repository for the complete tutorials and detailed instructions.
+## 中文版 **English version below.**
+
+**Rossby 波射线追踪**
+main 主分支提供定常 Rossby 波射线追踪的 Python 程序，用于追踪波的传播路径及诊断波数沿射线路径的演变。
+
+**Rossby 波相位追踪**
+phase-tracing 分支在传统 Rossby 波射线追踪的基础上，引入了 Zhao et al. (2026) 提出的相位追踪方法。
+使用方法
+只需将 main 主分支中原有的 wr.py 替换为 phase-tracing 分支中提供的 wr.py 即可。
+使用基于 NumPy 的四阶龙格–库塔（RK4）求解器时，无需对主程序及其他模块进行任何修改。
+修改后的求解器在对射线位置和波数进行积分的同时，同步积分波的相位。沿射线累积的波相位存储于 NetCDF 输出文件的 rpha 变量中，单位为弧度。
+
+程序说明文档
+完整的使用教程及详细操作说明请参阅《Python Li-Yang 波射线通量程序说明》（v4），提供中、英文两个版本。
+
+
+## English Version
+**Rossby Wave Ray Tracing**
+The main branch provides Python code for tracing stationary Rossby wave rays and diagnosing wavenumber evolution along ray trajectories.
+
+**Rossby Wave Phase Tracing**
+The phase-tracing branch provides an extension to conventional Rossby wave ray tracing, incorporating the phase tracing method developed by Zhao et al. (2026).
+Usage
+Simply replace the original wr.py in the main branch with the wr.py provided in the phase-tracing branch. 
+No modifications to the main program or other modules are required when using the NumPy-based RK4 solver.
+The modified solver integrates wave phase simultaneously with ray position and wavenumber. The accumulated wave phase is stored in the variable rpha (in radians) in the NetCDF output.
+
+Documentation
+For complete tutorials and detailed instructions, please refer to Python Li-Yang Wave Ray Flux Program Description (v4), available in both English and Chinese.
