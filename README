@@ -1,4 +1,13 @@
-Rossby Wave Phase Tracing
+# Rossby 波相位追踪
+本分支在传统 Rossby 波射线追踪框架的基础上，引入了 Zhao et al.（2026）发展的相位追踪方法，可用于诊断定常 Rossby 波的相位沿射线路径的演变。
+
+修改后的 wr.py 模块对波的相位、射线位置及波数进行同步积分。沿射线累积的波相位存储于变量 rpha 中（单位为弧度），并随原有变量一同输出至 NetCDF 文件。
+使用方法
+只需将 main 主分支中原有的 wr.py 替换为本分支提供的 wr.py 即可。
+
+使用基于 NumPy 的四阶龙格–库塔（RK4）求解器时，无需对其他模块及主程序进行任何修改。
+
+Rossby Wave Phase Tracing (English version)
 This branch extends the conventional Rossby wave ray tracing framework by 
 incorporating the phase tracing method developed by Zhao et al. (2026), 
 enabling the diagnosis of phase evolution along stationary Rossby wave rays.
